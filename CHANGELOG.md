@@ -1,6 +1,6 @@
 # EmoteForever Changelog
 
-## Unreleased
+## 2.0.0
 
 ### New
 - Several wheels: up to 6 wheels with 4 to 12 emotes each (/emf → "Wheels and emotes"). While the wheel is open, scroll to switch, or press Shift, Ctrl or Alt for wheel 2, 3 or 4. In click mode you can also click the dots above the wheel.
