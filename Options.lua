@@ -2,7 +2,7 @@ local addonName, ns = ...
 local L = ns.L
 
 -- Settings under Options → AddOns → EmoteForever, built with Blizzard's Settings API.
--- Main page: how to open the wheel, its look, minimap button, reset. Sub page: the wheel editor (Editor.lua).
+-- Main page: how to open the wheel, its look, minimap button, reset. Sub page: wheels, emotes, profiles (Editor.lua).
 local Options = { settings = {}, categories = {} }
 ns.Options = Options
 
@@ -51,16 +51,35 @@ local function Checkbox(category, key, name, tooltip)
     return Add(category, Settings.CreateCheckboxInitializer(Register(category, key, name), nil, tooltip))
 end
 
-local function Slider(category, key, name, tooltip, min, max, step, formatter, onChange)
+local function Slider(category, key, name, tooltip, min, max, step, formatter)
     local options = Settings.CreateSliderOptions(min, max, step)
     options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, formatter)
-    return Add(category, Settings.CreateSliderInitializer(Register(category, key, name, onChange), options, tooltip))
+    return Add(category, Settings.CreateSliderInitializer(Register(category, key, name), options, tooltip))
+end
+
+-- entries: list of { value, label }
+local function Dropdown(category, key, name, tooltip, entries)
+    local function GetOptions()
+        local container = Settings.CreateControlTextContainer()
+        for _, entry in ipairs(entries) do container:Add(entry[1], entry[2]) end
+        return container:GetData()
+    end
+    return Add(category, Settings.CreateDropdownInitializer(Register(category, key, name), GetOptions, tooltip))
+end
+
+local function ColorSwatch(category, key, name, tooltip, onChange)
+    return Add(category, Settings.CreateColorSwatchInitializer(Register(category, key, name, onChange), nil, tooltip))
+end
+
+-- Choosing an own color also switches to it (not while resetting, which sets every setting).
+local function UseCustomColor()
+    if not Options.isResetting then Options:SetValue("wheelColor", "custom") end
 end
 
 local function RegisterMainPage(category)
     Header(category, L.optSectionOpen)
     Add(category, ns.KeyBinding.CreateInitializer()) -- own row, see KeyBinding.lua
-    Button(category, L.optHowTo, L.optHowToButton, function() ns.Wheel:Open(true) end, L.optHowToTip)
+    Button(category, L.optHowTo, L.optHowToButton, function() ns.Wheel:Open() end, L.optHowToTip)
     Checkbox(category, "wheelClickMode", L.optClickMode, L.optClickModeTip)
     Checkbox(category, "wheelFixed", L.optFixed, L.optFixedTip)
     -- Moving the wheel implies the fixed position, so the button also turns it on.
@@ -69,12 +88,20 @@ local function RegisterMainPage(category)
         ns.Wheel:StartMoving()
     end, L.optPositionTip)
 
-    Header(category, L.optSectionWheel)
+    Header(category, L.optSectionWheels)
     Button(category, L.optEditor, L.optEditorButton, function() Options:OpenEditor() end, L.optEditorTip)
-    Slider(category, "wheelSize", L.optSize, L.optSizeTip, ns.MIN_SLOTS, ns.MAX_SLOTS, 1, nil, ns.ResizeWheel)
+
+    Header(category, L.optSectionLook)
     Slider(category, "wheelScale", L.optScale, nil, 70, 150, 5, function(value)
         return string.format("%d %%", value)
     end)
+    Dropdown(category, "wheelColor", L.optColor, L.optColorTip, {
+        { "bronze", L.optColorBronze },
+        { "class", L.optColorClass },
+        { "faction", L.optColorFaction },
+        { "custom", L.optColorCustom },
+    })
+    ColorSwatch(category, "wheelCustomColor", L.optCustomColor, L.optCustomColorTip, UseCustomColor)
 
     Header(category, L.optSectionMore)
     Checkbox(category, "showMinimapButton", L.optMinimap, L.optMinimapTip)
@@ -155,12 +182,13 @@ function Options:SetValue(key, value)
 end
 
 -- Reset through the registered settings so an open settings panel stays in sync.
--- The minimap button keeps its position.
+-- Wheels and profiles stay, and so does the position of the minimap button.
 function Options:ResetToDefaults()
-    EmoteForeverDB.wheel = ns.GetDefault("wheel")
+    self.isResetting = true
     for key in pairs(ns.defaults) do
-        if key ~= "wheel" and key ~= "minimap" then self:SetValue(key, ns.GetDefault(key)) end
+        if key ~= "minimap" then self:SetValue(key, ns.GetDefault(key)) end
     end
+    self.isResetting = false
     ns.ApplySettings()
     ns.Print(L.settingsReset)
 end

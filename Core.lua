@@ -2,20 +2,21 @@ local addonName, ns = ...
 local L = ns.L
 
 -- Entry point: saved variables, branding, chat output and slash commands.
--- Load order (see .toc): embeds.xml (libs) → Locale → Core → Emotes → Wheel → Preview → MinimapButton
--- → Editor → Options. Bindings.xml loads automatically.
+-- Load order (see .toc): embeds.xml (libs) → Locale → Core → Emotes → Profiles → Colors → Wheel → Preview
+-- → MinimapButton → Dialogs → Editor → KeyBinding → Options. Bindings.xml loads automatically.
 
 local TEST_DELAY = 1 -- seconds; /emf testdelay performs without a key press in the call stack
 local MAX_LOGGED_TESTS = 20 -- EmoteForeverDB.probe.tests keeps only the latest attempts
 local DEFAULT_KEY = "BUTTON3" -- middle mouse button
+local MAX_KEY_HINTS = 3 -- logins that remind the player that the wheel has no key
 ns.BINDING = "EMOTEFOREVER_WHEEL"
+-- All bindings by wheel; the first one opens the first wheel (see Bindings.xml).
+ns.BINDINGS = { ns.BINDING, "EMOTEFOREVER_WHEEL2", "EMOTEFOREVER_WHEEL3", "EMOTEFOREVER_WHEEL4" }
 
-ns.MIN_SLOTS, ns.MAX_SLOTS = 4, 12
-
+-- Settings shared by all characters. Wheels and emote colors live in profiles (Profiles.lua).
 ns.defaults = {
-    -- Emote tokens of the wheel, clockwise from the top.
-    wheel = { "WAVE", "THANK", "DANCE", "KISS", "LAUGH", "CHEER", "BOW", "HELLO" },
-    wheelSize = 8, -- number of slots; kept in sync with #wheel
+    wheelColor = "bronze", -- "bronze" | "class" | "faction" | "custom"
+    wheelCustomColor = "ff9966ff", -- for wheelColor = "custom"
     wheelScale = 100, -- percent
     wheelClickMode = false, -- every press opens the click mode instead of hold-and-release
     wheelFixed = false, -- open at wheelX/wheelY instead of at the mouse cursor
@@ -26,6 +27,9 @@ ns.defaults = {
 
 -- Name in Blizzard's key binding menu (Options → Keybindings → AddOns) and on our settings page.
 BINDING_NAME_EMOTEFOREVER_WHEEL = L.bindingWheel
+BINDING_NAME_EMOTEFOREVER_WHEEL2 = L.bindingWheelNumber:format(2)
+BINDING_NAME_EMOTEFOREVER_WHEEL3 = L.bindingWheelNumber:format(3)
+BINDING_NAME_EMOTEFOREVER_WHEEL4 = L.bindingWheelNumber:format(4)
 
 -- Branding: author and brand color in one place so all Palanim addons look the same.
 ns.AUTHOR = "Palanim"
@@ -67,34 +71,10 @@ function ns.GetDefault(key)
 end
 
 function ns.ApplySettings()
+    ns.Colors.Update()
     ns.Wheel:ApplySettings()
     ns.MinimapButton:ApplySettings()
     ns.Editor:Refresh()
-end
-
--- Grows or shrinks the wheel to wheelSize slots. New slots get catalog emotes that aren't on it yet.
-function ns.ResizeWheel()
-    local wheel, size = EmoteForeverDB.wheel, EmoteForeverDB.wheelSize
-    for i = #wheel, size + 1, -1 do wheel[i] = nil end
-    local used = {}
-    for _, token in ipairs(wheel) do used[token] = true end
-    for _, emote in ipairs(ns.Emotes.list) do
-        if #wheel >= size then break end
-        if not used[emote.token] and ns.Emotes.IsAvailable(emote) then
-            table.insert(wheel, emote.token)
-            used[emote.token] = true
-        end
-    end
-end
-
--- Puts an emote on a slot. If it already sits on another slot, the two slots swap.
-function ns.SetWheelEmote(index, token)
-    local wheel = EmoteForeverDB.wheel
-    for i, existing in ipairs(wheel) do
-        if existing == token and i ~= index then wheel[i] = wheel[index] end
-    end
-    wheel[index] = token
-    ns.ApplySettings()
 end
 
 -- Performs an emote at the current target (the game picks the target when no name is given).
@@ -131,25 +111,40 @@ function handlers.ADDON_LOADED(name)
     end
     EmoteForeverDB.probe = EmoteForeverDB.probe or {}
     EmoteForeverDB.probe.tests = EmoteForeverDB.probe.tests or {}
-    EmoteForeverDB.wheelSize = #EmoteForeverDB.wheel
-    EmoteForeverDB.wheelStyle = nil -- removed option (names-only style)
+    EmoteForeverCharDB = EmoteForeverCharDB or {}
+    ns.Profiles.Init()
+    EmoteForeverDB.wheelSize, EmoteForeverDB.wheelStyle = nil, nil -- removed options
 
     ns.Options:Register()
     ns.MinimapButton:Init()
 end
 
--- On first login, put the wheel on the middle mouse button if neither is bound yet.
--- Only offered once, so a player who removes the binding keeps it removed.
+-- Where to remember that the wheel had a key: with the account's or the character's key bindings.
+local function KeyStore()
+    return GetCurrentBindingSet() == Enum.BindingSet.Character and EmoteForeverCharDB or EmoteForeverDB
+end
+
+-- From now on a missing key means the player removed it.
+function ns.RememberKey()
+    KeyStore().hadKey = true
+end
+
+-- Puts the wheel on the middle mouse button if neither is bound yet. If the button is in use, this is
+-- tried again on every login (with a few reminders), in case the player clears it later. Once the wheel
+-- had a key, a player who removes it keeps it removed.
 function handlers.PLAYER_LOGIN()
-    if EmoteForeverDB.bindingOffered or InCombatLockdown() then return end
-    EmoteForeverDB.bindingOffered = true
-    if GetBindingKey(ns.BINDING) then return end
+    if InCombatLockdown() then return end
+    local store = KeyStore()
+    if GetBindingKey(ns.BINDING) then ns.RememberKey() end
+    if store.hadKey then return end
     if GetBindingAction(DEFAULT_KEY) == "" then
         SetBinding(DEFAULT_KEY, ns.BINDING)
         SaveBindings(GetCurrentBindingSet())
+        ns.RememberKey()
         ns.Print(L.bindingSet)
     else
-        ns.Print(L.bindingMissing)
+        store.keyHints = (store.keyHints or 0) + 1
+        if store.keyHints <= MAX_KEY_HINTS then ns.Print(L.bindingMissing) end
     end
 end
 
@@ -169,6 +164,25 @@ local function RunTest(arg, delayed)
     end
 end
 
+-- "/emf profile" lists the profiles, "/emf profile <name>" switches to one.
+local function SwitchProfile(name)
+    if name == "" then
+        ns.Print(L.profileList)
+        for _, id in ipairs(ns.Profiles.List()) do
+            local current = id == ns.Profiles.CurrentID()
+            ns.Print("  " .. (current and L.profileActive or "%s"):format(ns.Profiles.Name(id)))
+        end
+        return
+    end
+    local id = ns.Profiles.FindByName(name)
+    if not id then
+        ns.Print(L.profileUnknown:format(name))
+        return
+    end
+    ns.Profiles.Select(id)
+    ns.Print(L.profileSelected:format(ns.Profiles.Name(id)))
+end
+
 SLASH_EMOTEFOREVER1 = "/emf"
 SLASH_EMOTEFOREVER2 = "/emoteforever"
 SlashCmdList.EMOTEFOREVER = function(msg)
@@ -178,6 +192,8 @@ SlashCmdList.EMOTEFOREVER = function(msg)
         ns.Options:Open()
     elseif command == "edit" then
         ns.Options:OpenEditor()
+    elseif command == "profile" then
+        SwitchProfile(arg)
     elseif command == "preview" then
         ns.Preview:Toggle()
     elseif command == "test" and arg ~= "" then
@@ -190,5 +206,6 @@ SlashCmdList.EMOTEFOREVER = function(msg)
         ns.Print(L.helpWheel)
         ns.Print("/emf  –  " .. L.helpOptions)
         ns.Print("/emf edit  –  " .. L.helpEdit)
+        ns.Print("/emf profile <name>  –  " .. L.helpProfile)
     end
 end

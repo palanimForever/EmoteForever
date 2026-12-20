@@ -21,7 +21,9 @@ by **Palanim**
 - **Hold, aim, release** – the wheel opens right at your cursor, or at a fixed spot of your choice
 - **Right at your target** – the wheel shows who your emote goes to
 - **48 emotes with their own symbols** – plus every other emote of the game
-- **Your own wheel** – 4 to 12 slots, arranged in a searchable editor
+- **Your own wheels** – up to 6 wheels with 4 to 12 slots, arranged in a searchable editor
+- **Profiles** – different wheels for every character, or one set for all
+- **Your colors** – class color, faction color or any other, for the whole wheel or single emotes
 - **Any key** – middle mouse button by default, or any key or mouse button you like
 - **Fits the game** – bronze rings like Forever's unit frames, your portrait in the center
 - English and German
@@ -46,6 +48,18 @@ Choose 4 to 12 slots and put any emote on any slot: click a slot, then pick from
 
 <img src="https://raw.githubusercontent.com/palanimForever/EmoteForever/main/docs/images/gallery-editor.jpg" alt="Arrange the wheel" width="900">
 
+### Several wheels
+
+Not enough room for all your emotes? Add up to 6 wheels. Scroll while the wheel is open to switch between them, or press <kbd>Shift</kbd>, <kbd>Ctrl</kbd> or <kbd>Alt</kbd> for wheel 2, 3 or 4. Give them names like "Party" or "Bear form" – or their own keys.
+
+### Profiles
+
+Every character can have its own wheels, or share a profile with others. Switch, copy and rename profiles right in the wheel editor.
+
+### Colors
+
+Keep the bronze look, or use your class color, your faction color or any color you like. Single emotes can have their own symbol color, so you find them at a glance.
+
 ### Minimap button
 
 Left-click opens the settings, right-click opens the wheel. Don't like minimap buttons? Turn it off in the settings.
@@ -56,13 +70,15 @@ Left-click opens the settings, right-click opens the wheel. Don't like minimap b
 |---|---|
 | Hold your key, aim, release | Perform an emote |
 | Tap your key | Keep the wheel open, choose with a click |
+| Scroll, or press Shift / Ctrl / Alt while the wheel is open | Switch to another wheel |
 | `/emf` | Open settings |
-| `/emf edit` | Arrange the wheel |
+| `/emf edit` | Wheels, emotes and profiles |
+| `/emf profile <name>` | Switch to another profile |
 
 ## FAQ
 
 **My middle mouse button is already in use?**
-EmoteForever tells you and lets you pick another key in the settings (`/emf`).
+EmoteForever tells you and lets you pick another key in the settings (`/emf`). If you clear the button instead, the wheel takes it on your next login.
 
 **Can I use emotes that are not in the list of 48?**
 Yes – every emote of the game can go on the wheel; emotes without their own symbol get a neutral one.

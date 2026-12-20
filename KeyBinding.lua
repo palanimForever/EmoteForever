@@ -30,6 +30,7 @@ local function Bind(key)
     ClearOwnKeys()
     SetBinding(key, ns.BINDING)
     SaveBindings(GetCurrentBindingSet())
+    ns.RememberKey()
     if previous ~= "" and previous ~= ns.BINDING then
         ns.Print(L.keyReplaced:format(GetBindingText(key), GetBindingName(previous)))
     end

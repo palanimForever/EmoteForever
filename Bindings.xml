@@ -1,6 +1,16 @@
 <Bindings>
 	<!-- Hold to open the emote wheel, release to perform the selected emote. -->
 	<Binding name="EMOTEFOREVER_WHEEL" runOnUp="true" category="ADDONS">
-		EmoteForever_OnWheelKey(keystate)
+		EmoteForever_OnWheelKey(keystate, 1)
+	</Binding>
+	<!-- Optional keys that open one of the other wheels directly. -->
+	<Binding name="EMOTEFOREVER_WHEEL2" runOnUp="true" category="ADDONS">
+		EmoteForever_OnWheelKey(keystate, 2)
+	</Binding>
+	<Binding name="EMOTEFOREVER_WHEEL3" runOnUp="true" category="ADDONS">
+		EmoteForever_OnWheelKey(keystate, 3)
+	</Binding>
+	<Binding name="EMOTEFOREVER_WHEEL4" runOnUp="true" category="ADDONS">
+		EmoteForever_OnWheelKey(keystate, 4)
 	</Binding>
 </Bindings>

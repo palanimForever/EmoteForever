@@ -18,7 +18,7 @@ local TITLE_HEIGHT = 30
 local SLOT_INSET = 4 -- symbol padding inside the dark slot
 
 local function IsOnDefaultWheel(token)
-    for _, wheelToken in ipairs(ns.defaults.wheel) do
+    for _, wheelToken in ipairs(ns.Profiles.DEFAULT_WHEEL) do
         if wheelToken == token then return true end
     end
     return false

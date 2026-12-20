@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### New
+- Several wheels: up to 6 wheels with 4 to 12 emotes each (/emf → "Wheels and emotes"). While the wheel is open, scroll to switch, or press Shift, Ctrl or Alt for wheel 2, 3 or 4. In click mode you can also click the dots above the wheel.
+- Give wheels a name and change their order. Wheels 2 to 4 can also have their own key in the game's key bindings (AddOns section).
+- Profiles: every character can have its own set of wheels, or share one with others. Create, copy, rename and switch profiles at the top of the wheel editor or with /emf profile.
+- Give any emote its own symbol color.
+- Color of the wheel: bronze, your class color, your faction color or any color you like.
+- The emote list in the editor also shows which emotes are already on another wheel.
+
+### Changed
+- The number of slots is now set in the wheel editor, separately for every wheel. Emotes that drop off a smaller wheel come back when you make it larger again.
+- "Default settings" keeps your wheels and profiles.
+- Your current wheel becomes the first wheel of the default profile, which all characters use until you choose another one.
+
+### Fixed
+- If the middle mouse button was in use when you first logged in, the wheel never got a key, even after you cleared the button. It is now set on the next login or /reload.
+- Characters with their own key bindings get the wheel's key, too.
+- With the wheel on a keyboard key, pressing the middle mouse button no longer closes it early.
+- An empty box appeared before the version number in the settings of the Russian client.
+
 ## 1.2.0
 
 ### New

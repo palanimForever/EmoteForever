@@ -11,6 +11,10 @@ local L = ns.L
 -- At a fixed position the hold mode measures the direction from where the cursor was at opening,
 -- so a flick of the mouse works the same wherever the wheel sits.
 --
+-- With more than one wheel (Profiles.lua) the open wheel can be switched: scroll, press Shift / Ctrl / Alt
+-- for wheel 2 / 3 / 4 (again for the first one), or click one of the dots above the wheel in click mode.
+-- A switch always stays: letting go of Shift a moment before the wheel's key must not change the emote.
+--
 -- The look (disc, slots, portrait, pointer) is a reusable view: Wheel.CreateView builds it for the
 -- wheel in the world and for the preview in the editor.
 
@@ -22,12 +26,6 @@ local DEAD_ZONE = 24 -- pixels around the center without a selection
 local TAP_TIME = 0.25 -- seconds; a shorter press opens the click mode
 local REOPEN_BLOCK = 0.1 -- seconds; a click outside closes the wheel and must not reopen it via the binding
 local FADE_TIME = 0.08
-
--- Colors: bronze like the ring of Forever's unit frames instead of Blizzard's yellow gold.
-local BRONZE = CreateColor(0.82, 0.58, 0.30)
-local BRONZE_BRIGHT = CreateColor(1, 0.84, 0.60) -- selected slot, emote name
-local BRONZE_GLOW = CreateColor(0.9, 0.55, 0.25) -- additive glow behind the selected symbol
-ns.BRONZE, ns.BRONZE_BRIGHT = BRONZE, BRONZE_BRIGHT
 
 -- Slot: dark round background with the symbol, framed by the same bronze ring as the center.
 local SLOT_SIZE = 46
@@ -64,12 +62,20 @@ local ORIGIN_ALPHA = 0.35 -- an emote is selected
 local ORIGIN_ALPHA_CANCEL = 0.9 -- inside the dead zone: releasing performs nothing
 local ORIGIN_LEVEL_OFFSET = 10 -- above the slots (child frames of the wheel), which would hide the ring
 
+-- Above the wheel, only with more than one: a dot per wheel and the name of the open one.
+local DOTS_OFFSET = 160 -- middle of the dots (from the wheel center)
+local WHEEL_NAME_OFFSET = 172 -- bottom of the wheel name
+local DOT_BUTTON_SIZE = 22 -- clickable area
+local DOT_SIZE, DOT_SIZE_CURRENT = 8, 12
+local DOT_ALPHA, DOT_ALPHA_HOVER = 0.5, 0.9
+
 local TEXTURE_BACKGROUND = "Interface\\Minimap\\UI-Minimap-Background"
 local TEXTURE_HIGHLIGHT = "Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight"
 local TEXTURE_RING = "Interface\\AddOns\\" .. addonName .. "\\Media\\ring"
 local TEXTURE_RING_POINTER = "Interface\\AddOns\\" .. addonName .. "\\Media\\ring-pointer" -- corner up
 local TEXTURE_DISC = "Interface\\AddOns\\" .. addonName .. "\\Media\\disc" -- soft round backdrop, white
-ns.TEXTURE_RING = TEXTURE_RING
+local TEXTURE_DOT = "Interface\\AddOns\\" .. addonName .. "\\Media\\dot" -- round, white
+ns.TEXTURE_RING, ns.TEXTURE_SLOT_BACKGROUND = TEXTURE_RING, TEXTURE_BACKGROUND
 
 -- Angle of slot i in radians, slot 1 at the top, clockwise.
 local function SlotAngle(i, count)
@@ -103,15 +109,14 @@ local function CreateSlot(parent)
     slot.icon:SetSize(SLOT_SYMBOL_SIZE, SLOT_SYMBOL_SIZE)
     slot.icon:SetPoint("CENTER")
 
-    local ring = symbol:CreateTexture(nil, "OVERLAY")
-    ring:SetTexture(TEXTURE_RING)
-    ring:SetSize(SLOT_RING_SIZE, SLOT_RING_SIZE)
-    ring:SetPoint("CENTER")
+    slot.ring = symbol:CreateTexture(nil, "OVERLAY")
+    slot.ring:SetTexture(TEXTURE_RING)
+    slot.ring:SetSize(SLOT_RING_SIZE, SLOT_RING_SIZE)
+    slot.ring:SetPoint("CENTER")
 
     slot.glow = symbol:CreateTexture(nil, "OVERLAY", nil, 1)
     slot.glow:SetTexture(TEXTURE_HIGHLIGHT)
     slot.glow:SetBlendMode("ADD")
-    slot.glow:SetVertexColor(BRONZE_GLOW:GetRGB())
     slot.glow:SetAllPoints()
 
     slot.label = symbol:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -123,7 +128,7 @@ end
 local function ApplySlotStyle(slot, isSelected)
     slot.symbolFrame:SetScale(isSelected and SELECTED_SCALE or 1)
     slot.glow:SetShown(isSelected)
-    local color = isSelected and BRONZE_BRIGHT or BRONZE
+    local color = ns.Colors.ForEmote(slot.token, isSelected)
     slot.icon:SetVertexColor(color:GetRGB())
     slot.label:SetTextColor(color:GetRGB())
 end
@@ -131,9 +136,38 @@ end
 -- View: methods mixed into the frame returned by Wheel.CreateView.
 local View = {}
 
+-- Emotes of the wheel this view shows. self.page = index of the wheel in the profile.
+function View:Emotes()
+    local wheels = ns.Profiles.Wheels()
+    self.page = math.min(self.page, #wheels) -- the profile may have changed
+    return wheels[self.page].emotes
+end
+
+-- Shows another wheel of the profile. Without a selection; the caller selects again if needed.
+function View:ShowPage(page)
+    self:SetSelected(nil)
+    self.page = page
+    self:Layout()
+end
+
+function View:ApplyColors()
+    local colors = ns.Colors.Get()
+    ns.Colors.ApplyToRing(self.roundRing)
+    ns.Colors.ApplyToRing(self.pointerRing)
+    for _, slot in ipairs(self.slots) do
+        ns.Colors.ApplyToRing(slot.ring)
+        slot.glow:SetVertexColor(colors.glow:GetRGB())
+    end
+    if self.name then
+        self.name:SetTextColor(colors.bright:GetRGB())
+        self.wheelName:SetTextColor(colors.bright:GetRGB())
+        ns.Colors.ApplyToRing(self.targetRing)
+    end
+end
+
 -- Builds the slots for the current wheel.
 function View:Layout()
-    local tokens = EmoteForeverDB.wheel
+    local tokens = self:Emotes()
     for i, token in ipairs(tokens) do
         local slot = self.slots[i] or CreateSlot(self)
         self.slots[i] = slot
@@ -149,6 +183,52 @@ function View:Layout()
     for i = #tokens + 1, #self.slots do self.slots[i]:Hide() end
     if self.selected and self.selected > #tokens then self:SetSelected(nil) end
     if self.selected then self.pointer.goal = SlotAngle(self.selected, #tokens) end
+    self:ApplyColors()
+    if self.dots then self:LayoutDots() end
+end
+
+local function StyleDot(dot)
+    local colors = ns.Colors.Get()
+    local color = dot.isCurrent and colors.bright or colors.base
+    local size = dot.isCurrent and DOT_SIZE_CURRENT or DOT_SIZE
+    dot.texture:SetSize(size, size)
+    dot.texture:SetVertexColor(color:GetRGB())
+    dot.texture:SetAlpha(dot.isCurrent and 1 or dot:IsMouseOver() and DOT_ALPHA_HOVER or DOT_ALPHA)
+end
+
+local function CreateDot(view, index)
+    local dot = CreateFrame("Button", nil, view.dots)
+    dot:SetSize(DOT_BUTTON_SIZE, DOT_BUTTON_SIZE)
+    dot.texture = dot:CreateTexture(nil, "OVERLAY")
+    dot.texture:SetTexture(TEXTURE_DOT)
+    dot.texture:SetPoint("CENTER")
+    dot:SetScript("OnClick", function() view.onDotClick(index) end)
+    dot:SetScript("OnEnter", StyleDot)
+    dot:SetScript("OnLeave", StyleDot)
+    return dot
+end
+
+-- The row of dots and the wheel name; hidden with a single wheel.
+function View:LayoutDots()
+    local count = #ns.Profiles.Wheels()
+    self.dots:SetShown(count > 1)
+    self.dots:SetSize(count * DOT_BUTTON_SIZE, DOT_BUTTON_SIZE)
+    for i = 1, count do
+        local dot = self.dots[i] or CreateDot(self, i)
+        self.dots[i] = dot
+        dot:SetPoint("LEFT", (i - 1) * DOT_BUTTON_SIZE, 0)
+        dot.isCurrent = i == self.page
+        dot:Show()
+        StyleDot(dot)
+    end
+    for i = count + 1, #self.dots do self.dots[i]:Hide() end
+    self.wheelName:SetShown(count > 1)
+    self.wheelName:SetText(ns.Profiles.WheelName(self.page))
+end
+
+-- The dots only take the mouse in click mode; otherwise they would swallow the release of a mouse key.
+function View:EnableDots(enable)
+    for _, dot in ipairs(self.dots) do dot:EnableMouse(enable) end
 end
 
 function View:SetSelected(index)
@@ -160,7 +240,7 @@ function View:SetSelected(index)
     if index then
         ApplySlotStyle(self.slots[index], true)
         if self.name then self.name:SetText(ns.Emotes.GetLabel(self.slots[index].token)) end
-        pointer.goal = SlotAngle(index, #EmoteForeverDB.wheel)
+        pointer.goal = SlotAngle(index, #self:Emotes())
         if pointer.alpha == 0 then -- appearing: start at the goal instead of swinging in from the old angle
             pointer.angle, pointer.velocity = pointer.goal, 0
         end
@@ -226,6 +306,7 @@ function Wheel.CreateView(parent, withTexts)
     Mixin(view, View)
     view:SetSize(DISC_SIZE, DISC_SIZE)
     view.slots = {}
+    view.page = 1
     view.pointer = { angle = 0, velocity = 0, goal = 0, alpha = 0, alphaGoal = 0 }
 
     local disc = view:CreateTexture(nil, "BACKGROUND")
@@ -249,7 +330,6 @@ function Wheel.CreateView(parent, withTexts)
 
     if withTexts then
         view.name = view:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        view.name:SetTextColor(BRONZE_BRIGHT:GetRGB())
         view.name:SetPoint("TOP", view, "CENTER", 0, -NAME_OFFSET)
         view.target = view:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         view.target:SetPoint("CENTER", view, "CENTER", 0, -TARGET_OFFSET)
@@ -261,6 +341,11 @@ function Wheel.CreateView(parent, withTexts)
         view.targetRing:SetTexture(TEXTURE_RING)
         view.targetRing:SetSize(TARGET_RING_SIZE, TARGET_RING_SIZE)
         view.targetRing:SetPoint("CENTER", view.targetPortrait)
+
+        view.dots = CreateFrame("Frame", nil, view) -- also holds the dot buttons: view.dots[i]
+        view.dots:SetPoint("CENTER", view, "CENTER", 0, DOTS_OFFSET)
+        view.wheelName = view:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        view.wheelName:SetPoint("BOTTOM", view, "CENTER", 0, WHEEL_NAME_OFFSET)
     end
 
     view:Layout()
@@ -271,6 +356,7 @@ end
 
 local mode -- nil (closed) | "hold" | "click" | "move"
 local openedAt, closedAt = 0, 0
+local heldBinding -- index in ns.BINDINGS of the key that opened the wheel, nil = not opened by key
 local originX, originY -- hold mode at a fixed position: cursor at opening (view coordinates)
 
 local function GetCursor(view)
@@ -292,15 +378,69 @@ local function UpdateSelection(view)
     else
         centerX, centerY = view:GetCenter()
     end
-    view:SetSelected(Wheel.SlotAt(x - centerX, y - centerY, #EmoteForeverDB.wheel))
+    view:SetSelected(Wheel.SlotAt(x - centerX, y - centerY, #view:Emotes()))
 end
 
--- Right-click cancels the hold mode, unless the right button itself opens the wheel (also with modifiers).
-local function IsBoundToRightButton()
-    for _, key in ipairs({ GetBindingKey(ns.BINDING) }) do
-        if key:find("BUTTON2$") then return true end
+-- Does the key that opened the wheel match the pattern? E.g. "BUTTON2$", also with modifiers.
+local function HeldKeyMatches(pattern)
+    for _, key in ipairs({ GetBindingKey(ns.BINDINGS[heldBinding or 1]) }) do
+        if key:find(pattern) then return true end
     end
     return false
+end
+
+-- Switching between wheels ---------------------------------------------------------------------------
+
+-- Modifier → wheel it opens. `binding` is how the modifier shows up in a key binding ("SHIFT-E").
+local MODIFIERS = {
+    { page = 2, binding = "SHIFT-", text = SHIFT_KEY_TEXT, isDown = IsShiftKeyDown },
+    { page = 3, binding = "CTRL-", text = CTRL_KEY_TEXT, isDown = IsControlKeyDown },
+    { page = 4, binding = "ALT-", text = ALT_KEY_TEXT, isDown = IsAltKeyDown },
+}
+local MODIFIER_BY_KEY = {
+    LSHIFT = MODIFIERS[1], RSHIFT = MODIFIERS[1],
+    LCTRL = MODIFIERS[2], RCTRL = MODIFIERS[2],
+    LALT = MODIFIERS[3], RALT = MODIFIERS[3],
+}
+
+-- A modifier that is part of the wheel's own key ("SHIFT-E") can't switch: it is always held.
+local function CanSwitch(modifier)
+    return modifier.page <= #ns.Profiles.Wheels() and not HeldKeyMatches(modifier.binding)
+end
+
+-- Wheel to start with: the one of a held modifier, otherwise the first.
+local function StartPage()
+    for _, modifier in ipairs(MODIFIERS) do
+        if modifier.isDown() and CanSwitch(modifier) then return modifier.page end
+    end
+    return 1
+end
+
+-- "Shift", "Ctrl", "Alt" or nil: the modifier that opens a wheel (for the editor).
+function Wheel.ModifierText(page)
+    for _, modifier in ipairs(MODIFIERS) do
+        if modifier.page == page and CanSwitch(modifier) then return modifier.text end
+    end
+end
+
+local function SwitchTo(page)
+    local view = Wheel.frame
+    if page == view.page then return end
+    view:ShowPage(page)
+    if mode == "click" then view:EnableDots(true) end -- may have created new dots
+    if mode ~= "move" then UpdateSelection(view) end
+end
+
+local function OnScroll(_, delta)
+    local count = #ns.Profiles.Wheels()
+    if count < 2 or not mode or mode == "move" then return end
+    SwitchTo((Wheel.frame.page - 1 - delta) % count + 1) -- scrolling down = next wheel
+end
+
+local function OnModifier(key, down)
+    local modifier = MODIFIER_BY_KEY[key]
+    if down ~= 1 or not modifier or mode == "move" or not CanSwitch(modifier) then return end
+    SwitchTo(Wheel.frame.page == modifier.page and 1 or modifier.page)
 end
 
 -- Fixed position: wheel center as offset from the screen center, saved in UIParent units so it
@@ -345,6 +485,19 @@ function Wheel:Init()
     view.originRing:SetSize(ORIGIN_RING_SIZE, ORIGIN_RING_SIZE)
     view.originRing:Hide()
 
+    -- Catches the mouse wheel anywhere on the screen while the wheel is open (the cursor can be far from
+    -- a wheel at a fixed position), so scrolling doesn't zoom the camera. Ignores clicks.
+    local scroll = CreateFrame("Frame", nil, UIParent)
+    scroll:SetAllPoints()
+    scroll:SetFrameStrata("DIALOG")
+    scroll:SetScript("OnMouseWheel", OnScroll)
+    scroll:EnableMouse(false)
+    scroll:EnableMouseWheel(true)
+    scroll:Hide()
+    self.scroll = scroll
+    view:SetScript("OnMouseWheel", OnScroll) -- in click mode the wheel itself takes the mouse
+    view.onDotClick = SwitchTo
+
     local fadeIn = view:CreateAnimationGroup()
     local alpha = fadeIn:CreateAnimation("Alpha")
     alpha:SetFromAlpha(0)
@@ -371,15 +524,20 @@ function Wheel:Init()
         view:StopMovingOrSizing()
         if mode == "move" then SaveFixedPosition(view) end
     end)
-    view:SetScript("OnEvent", function(_, event, button) -- button = unit for UNIT_PORTRAIT_UPDATE
-        if event == "GLOBAL_MOUSE_DOWN" and (mode == "click" or mode == "move") and not view:IsMouseOver() then
+    view:SetScript("OnEvent", function(_, event, button, down)
+        -- button = unit for UNIT_PORTRAIT_UPDATE, key for MODIFIER_STATE_CHANGED
+        if event == "GLOBAL_MOUSE_DOWN" and (mode == "click" or mode == "move") and not view:IsMouseOver()
+            and not (view.dots:IsShown() and view.dots:IsMouseOver()) then
             Wheel:Close()
         elseif event == "GLOBAL_MOUSE_DOWN" and mode == "hold" and button == "RightButton"
-            and not IsBoundToRightButton() then
+            and not HeldKeyMatches("BUTTON2$") then
             Wheel:Close() -- cancel without an emote; the key release then does nothing
-        elseif event == "GLOBAL_MOUSE_UP" and mode == "hold" and button == "MiddleButton" then
+        elseif event == "GLOBAL_MOUSE_UP" and mode == "hold" and button == "MiddleButton"
+            and HeldKeyMatches("BUTTON3$") then
             -- Safety net: the binding's key-up can be lost (e.g. while the game window loses focus).
             Wheel:Release()
+        elseif event == "MODIFIER_STATE_CHANGED" then
+            OnModifier(button, down)
         elseif event == "PLAYER_TARGET_CHANGED" or (event == "UNIT_PORTRAIT_UPDATE" and button == "target") then
             view:UpdateTarget()
         elseif event == "UNIT_PORTRAIT_UPDATE" then
@@ -405,8 +563,8 @@ function Wheel:ApplySettings()
     if EmoteForeverDB.wheelFixed or mode == "move" then PlaceAtFixedPosition(self.frame) end
 end
 
--- newMode: "hold", "click" or "move".
-local function Show(self, newMode)
+-- newMode: "hold", "click" or "move". page: wheel to start with.
+local function Show(self, newMode, page)
     if not self.frame then self:Init() end
     if mode then self:Close() end
     local view = self.frame
@@ -430,10 +588,11 @@ local function Show(self, newMode)
 
     mode = newMode
     openedAt = GetTime()
-    view:SetSelected(nil)
+    view:ShowPage(math.min(page, #ns.Profiles.Wheels()))
     view:ResetPointer()
     view:UpdatePlayerPortrait()
     view:EnableMouse(mode ~= "hold")
+    view:EnableDots(mode == "click")
     view:RegisterEvent("GLOBAL_MOUSE_DOWN")
     view:RegisterUnitEvent("UNIT_PORTRAIT_UPDATE", "player", "target")
     if mode == "move" then
@@ -442,18 +601,23 @@ local function Show(self, newMode)
         view:UpdateTarget()
         view:RegisterEvent("GLOBAL_MOUSE_UP")
         view:RegisterEvent("PLAYER_TARGET_CHANGED")
+        view:RegisterEvent("MODIFIER_STATE_CHANGED")
     end
+    self.scroll:SetShown(mode ~= "move" and #ns.Profiles.Wheels() > 1)
     view:Show()
     view.fadeIn:Play()
 end
 
-function Wheel:Open(asClickMode)
-    Show(self, asClickMode and "click" or "hold")
+-- Opens the first wheel to choose with a click (minimap button, settings).
+function Wheel:Open()
+    heldBinding = nil
+    Show(self, "click", 1)
 end
 
 -- Shows the wheel at its fixed position to be dragged somewhere else.
 function Wheel:StartMoving()
-    Show(self, "move")
+    heldBinding = nil
+    Show(self, "move", 1)
 end
 
 function Wheel:Close()
@@ -466,7 +630,9 @@ function Wheel:Close()
     closedAt = GetTime()
     self.frame:UnregisterAllEvents()
     self.frame:EnableMouse(false)
+    self.frame:EnableDots(false)
     self.frame:Hide()
+    self.scroll:Hide()
 end
 
 function Wheel.Perform()
@@ -484,25 +650,30 @@ function Wheel:Release()
     elseif GetTime() - openedAt < TAP_TIME then
         mode = "click"
         self.frame:EnableMouse(true)
+        self.frame:EnableDots(true)
         self.frame.originRing:Hide() -- now the cursor points at the wheel itself
     else
         self:Close()
     end
 end
 
-function Wheel:OnKey(keystate)
-    if keystate == "down" then
-        if mode then
-            self:Close() -- pressing again closes the click mode
-        elseif GetTime() - closedAt > REOPEN_BLOCK then
-            self:Open(EmoteForeverDB.wheelClickMode)
-        end
-    else
-        self:Release()
+-- binding: index in ns.BINDINGS. The first key opens the first wheel (or the one of a held modifier),
+-- the others their own wheel.
+function Wheel:OnKey(keystate, binding)
+    if keystate ~= "down" then
+        if binding == heldBinding then self:Release() end
+    elseif mode == "click" and binding ~= heldBinding and binding <= #ns.Profiles.Wheels() then
+        heldBinding = binding
+        SwitchTo(binding) -- another wheel's key while one is open
+    elseif mode then
+        self:Close() -- pressing again closes the click mode
+    elseif GetTime() - closedAt > REOPEN_BLOCK then
+        heldBinding = binding
+        Show(self, EmoteForeverDB.wheelClickMode and "click" or "hold", binding == 1 and StartPage() or binding)
     end
 end
 
 -- Called by Bindings.xml (binding code runs in the global environment).
-function EmoteForever_OnWheelKey(keystate)
-    Wheel:OnKey(keystate)
+function EmoteForever_OnWheelKey(keystate, binding)
+    Wheel:OnKey(keystate, binding)
 end

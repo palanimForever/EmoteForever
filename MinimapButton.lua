@@ -22,6 +22,9 @@ end
 local function ShowTooltip(tooltip)
     tooltip:AddLine(ns.BrandLine())
     tooltip:AddDoubleLine(L.tooltipKey, BindingText(), 1, 1, 1, 1, 1, 1)
+    if #ns.Profiles.List() > 1 then
+        tooltip:AddDoubleLine(L.profile, ns.Profiles.Name(ns.Profiles.CurrentID()), 1, 1, 1, 1, 1, 1)
+    end
     tooltip:AddLine(" ")
     tooltip:AddLine(ns.ClickHint("LeftButton", L.actionOptions, L.hintMinimapLeft), GRAY_FONT_COLOR:GetRGB())
     tooltip:AddLine(ns.ClickHint("RightButton", L.actionOpenWheel, L.hintMinimapRight), GRAY_FONT_COLOR:GetRGB())
@@ -30,7 +33,7 @@ end
 
 local function OnClick(_, button)
     if button == "RightButton" then
-        ns.Wheel:Open(true) -- click mode: choose with a click
+        ns.Wheel:Open() -- click mode: choose with a click
     else
         ns.Options:Open()
     end
